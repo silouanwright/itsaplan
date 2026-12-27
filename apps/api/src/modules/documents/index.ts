@@ -19,6 +19,7 @@ import { spaceSharingEnabled } from '#modules/workspaces/service';
 import { emitRunsCanceled } from '#modules/agents/core/run-finished';
 import { noContent } from '#shared/http';
 import { HttpError } from '#shared/lib';
+import { isMcpRequest } from '#shared/mcp-request';
 import { mcpImageTool, mcpTool } from '#mcp/generate';
 import { accessErrors, commonErrors, errors } from '#shared/responses';
 import {
@@ -880,14 +881,14 @@ export const documentRoutes = new Elysia({
       response: { 201: DocumentAssetResponse, ...commonErrors, ...errors(409, 413, 502) },
       detail: {
         summary: 'Add a document asset from a URL or base64',
-        description: `Store a file for an active, unlocked document, from \`url\` or \`contentBase64\`. For local files, prefer \`create_document_asset_upload\` to avoid base64 overhead. ${EMBED_HINT}`,
+        description: `Store a file for an active, unlocked document, from \`url\` or \`contentBase64\`. Over MCP, upload a local file with \`create_document_asset_upload\`. ${EMBED_HINT}`,
         ...mcpTool('add_document_asset'),
       },
     },
   )
   .post(
     '/documents/:documentId/assets/upload-url',
-    async ({ docs, params, user, body, set }) => {
+    async ({ docs, params, user, body, set, request }) => {
       const userId = requireUser(user).id;
       if (!(await assertDocumentAssetUploadTarget(docs.space, params.documentId, userId))) {
         throw new HttpError(404, 'Document not found');
@@ -900,7 +901,9 @@ export const documentRoutes = new Elysia({
         userId,
         filename,
         contentType,
+        sha256: body.sha256,
         sizeBytes: body.sizeBytes,
+        viaMcp: isMcpRequest(request.headers),
       });
       set.status = 201;
       return upload;
@@ -913,9 +916,9 @@ export const documentRoutes = new Elysia({
       detail: {
         summary: 'Create a signed upload URL for a document asset',
         description:
-          'Create a short-lived, single-use upload URL to attach a local file to an active, ' +
-          'unlocked Docs page without base64. Upload raw file bytes directly with ' +
-          '`curl -fsS -T /path/to/file "<uploadUrl>"` (or ' +
+          'Create a short-lived, single-use upload URL bound to the file `sha256` to attach a ' +
+          'local file to an active, unlocked Docs page without base64. Upload raw file bytes ' +
+          'directly with `curl -fsS -T /path/to/file "<uploadUrl>"` (or ' +
           '`curl -fsS --data-binary @/path/to/file "<uploadUrl>"`). ' +
           EMBED_HINT,
         ...mcpTool('create_document_asset_upload'),
